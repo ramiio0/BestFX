@@ -1,0 +1,11 @@
+{
+    "network":  "studionet",
+    "chainId":  61999,
+    "contractAddress":  "0x55cF16b642cd24651db1A7f62B2De058Ca6D2169",
+    "explorerBaseUrl":  "https://explorer-studio.genlayer.com",
+    "status":  "smoke_verified",
+    "sourceHash":  "5b2f6cd3908221fc4edcb473d6a405ff67113ac7df528018f005ee13998cd4a8",
+    "methodCount":  11,
+    "rpcUrl":  "https://studio.genlayer.com/api",
+    "smokeRecordId":  "execution-policy"
+}
