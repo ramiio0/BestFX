@@ -14,6 +14,7 @@ test("BestFX V2 schema is available on Studionet", async () => {
   assert.equal(payload.error, undefined);
   const text = JSON.stringify(payload.result);
   assert.match(text, /publish_execution_policy/);
+  assert.match(text, /fund_rebate_pool/);
   assert.match(text, /open_execution_mandate/);
   assert.match(text, /occupy_venue_seat/);
   assert.match(text, /seal_venue_quote/);
@@ -21,6 +22,7 @@ test("BestFX V2 schema is available on Studionet", async () => {
   assert.match(text, /record_customer_fill/);
   assert.match(text, /compute_benchmark_band/);
   assert.match(text, /settle_execution_quality/);
+  assert.match(text, /claim_rebate/);
   assert.match(text, /read_quote_book/);
   assert.match(text, /read_execution_settlement/);
   assert.match(text, /read_execution_policy/);

@@ -1,6 +1,6 @@
 export type FieldType = "str" | "u256" | "bool";
 export type FieldSpec = { name: string; label: string; type: FieldType };
-export type WriteAction = { name: string; label: string; description: string; fields: readonly FieldSpec[] };
+export type WriteAction = { name: string; label: string; description: string; fields: readonly FieldSpec[]; valueField?: string };
 export type ReadAction = { name: string; label: string; fields: readonly FieldSpec[] };
 
 export const appSpec = {
@@ -35,7 +35,7 @@ export const appSpec = {
   ],
   "stats": [
     [
-      "8",
+      "10",
       "execution writes"
     ],
     [
@@ -66,6 +66,11 @@ export const writeActions = [
         "type": "str"
       },
       {
+        "name": "source_sha256",
+        "label": "Policy source SHA-256",
+        "type": "str"
+      },
+      {
         "name": "max_quote_age_seconds",
         "label": "Maximum quote age",
         "type": "u256"
@@ -73,6 +78,19 @@ export const writeActions = [
       {
         "name": "min_venues",
         "label": "Minimum venues",
+        "type": "u256"
+      }
+    ]
+  },
+  {
+    "name": "fund_rebate_pool",
+    "label": "Fund rebate pool",
+    "description": "Attach GEN that can be reserved and paid as execution-quality rebates.",
+    "valueField": "attached_value",
+    "fields": [
+      {
+        "name": "attached_value",
+        "label": "Attached GEN wei",
         "type": "u256"
       }
     ]
@@ -192,6 +210,16 @@ export const writeActions = [
         "name": "source_url",
         "label": "Quote source URL",
         "type": "str"
+      },
+      {
+        "name": "source_sha256",
+        "label": "Quote source SHA-256",
+        "type": "str"
+      },
+      {
+        "name": "nonce",
+        "label": "Reveal nonce",
+        "type": "str"
       }
     ]
   },
@@ -219,6 +247,11 @@ export const writeActions = [
         "name": "receipt_url",
         "label": "Receipt URL",
         "type": "str"
+      },
+      {
+        "name": "receipt_sha256",
+        "label": "Receipt SHA-256",
+        "type": "str"
       }
     ]
   },
@@ -238,6 +271,18 @@ export const writeActions = [
     "name": "settle_execution_quality",
     "label": "Settle quality",
     "description": "Finalize execution quality against the band.",
+    "fields": [
+      {
+        "name": "mandate_id",
+        "label": "Mandate ID",
+        "type": "str"
+      }
+    ]
+  },
+  {
+    "name": "claim_rebate",
+    "label": "Claim rebate",
+    "description": "Transfer the reserved rebate to the customer without clearing credit on failed payout.",
     "fields": [
       {
         "name": "mandate_id",

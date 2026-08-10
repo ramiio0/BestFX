@@ -14,12 +14,22 @@ const spec = read("src/lib/domain-spec.ts");
 const deployment = JSON.parse(read("deployment.json"));
 
 test("the V2 contract surface is fully represented", () => {
-  const publicNames = [...contract.matchAll(/@gl\.public\.(?:write|view)\n\s+def ([a-z0-9_]+)\(/g)].map((match) => match[1]);
-  assert.equal(publicNames.length, 11);
+  const publicNames = [...contract.matchAll(/@gl\.public\.(?:write|view)\s+def ([a-z0-9_]+)\(/g)].map((match) => match[1]);
+  assert.equal(publicNames.length, 13);
   for (const name of publicNames) assert.match(spec, new RegExp(`["']${name}["']`));
-  assert.ok(["deployed_verified_v2", "smoke_verified"].includes(deployment.status));
-  assert.equal(deployment.sourceHash, "5b2f6cd3908221fc4edcb473d6a405ff67113ac7df528018f005ee13998cd4a8");
+  assert.ok(["deployed_verified_v2", "smoke_verified", "review_fixed_verified"].includes(deployment.status));
+  assert.equal(deployment.sourceHash, "fa25f5108fc9292414a88adfae8592f58b5fcc74bad4342cc3ac59cae083d993");
   assert.match(deployment.contractAddress, /^0x[0-9a-fA-F]{40}$/);
+});
+
+test("review-requested safeguards are tracked in source", () => {
+  assert.match(contract, /source_sha256/);
+  assert.match(contract, /_commitment_hash/);
+  assert.match(contract, /Fill units exceed the execution mandate/);
+  assert.match(contract, /fund_rebate_pool/);
+  assert.match(contract, /claim_rebate/);
+  assert.match(contract, /reserved_rebates_units/);
+  assert.match(contract, /quote is outside|Quote is outside/i);
 });
 
 test("the app is one complete English route", () => {
@@ -44,5 +54,8 @@ test("wallet, source reference, and finality are explicit", () => {
   assert.ok((experience + "\n" + spec).includes("Finsyc financial benchmark system"));
   assert.match(live, /TransactionStatus\.FINALIZED/);
   assert.match(live, /MAJORITY_AGREE/);
+  assert.match(live, /value/);
+  assert.match(spec, /fund_rebate_pool/);
+  assert.match(spec, /claim_rebate/);
   assert.doesNotMatch(`${experience}\n${live}`, new RegExp(["private" + "Key", "mne" + "monic", "seed" + "Phrase"].join("|")));
 });

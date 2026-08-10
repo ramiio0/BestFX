@@ -29,7 +29,11 @@ export function useDomainRuntime() {
 
   async function submitWrite(event: React.FormEvent) {
     event.preventDefault();
-    await writer.write(writeAction.name, writeAction.fields.map((field) => castField(field, writeValues[field.name] ?? "")));
+    const args = writeAction.fields
+      .filter((field) => field.name !== writeAction.valueField)
+      .map((field) => castField(field, writeValues[field.name] ?? ""));
+    const value = writeAction.valueField ? BigInt(writeValues[writeAction.valueField] || "0") : BigInt(0);
+    await writer.write(writeAction.name, args, value);
     setWriteValues({});
   }
 

@@ -1,11 +1,11 @@
 {
-    "network":  "studionet",
-    "chainId":  61999,
-    "contractAddress":  "0x55cF16b642cd24651db1A7f62B2De058Ca6D2169",
-    "explorerBaseUrl":  "https://explorer-studio.genlayer.com",
-    "status":  "smoke_verified",
-    "sourceHash":  "5b2f6cd3908221fc4edcb473d6a405ff67113ac7df528018f005ee13998cd4a8",
-    "methodCount":  11,
-    "rpcUrl":  "https://studio.genlayer.com/api",
-    "smokeRecordId":  "execution-policy"
+  "network": "studionet",
+  "chainId": 61999,
+  "contractAddress": "0xAA4Af2CEd7DB73ADa561eB48098b3136438A3485",
+  "explorerBaseUrl": "https://explorer-studio.genlayer.com",
+  "status": "review_fixed_verified",
+  "sourceHash": "fa25f5108fc9292414a88adfae8592f58b5fcc74bad4342cc3ac59cae083d993",
+  "methodCount": 13,
+  "rpcUrl": "https://studio.genlayer.com/api",
+  "smokeRecordId": "clean-deployment"
 }

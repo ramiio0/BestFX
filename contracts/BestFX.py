@@ -2,7 +2,17 @@
 
 from genlayer import *
 from dataclasses import dataclass
+import hashlib
 import json
+
+
+@gl.evm.contract_interface
+class _Payee:
+    class View:
+        pass
+
+    class Write:
+        pass
 
 
 @allow_storage
@@ -10,6 +20,7 @@ import json
 class ExecutionPolicy:
     policy_name: str
     source_url: str
+    source_sha256: str
     max_quote_age_seconds: u256
     min_venues: u256
     published: bool
@@ -31,6 +42,7 @@ class FXMandate:
     fill_price_micros: u256
     fill_units: u256
     fill_receipt_url: str
+    fill_receipt_sha256: str
     benchmark_micros: u256
     slippage_bps: u256
     rebate_units: u256
@@ -60,6 +72,7 @@ class QuoteEnvelope:
     liquidity_units: u256
     observed_at: u256
     source_url: str
+    source_sha256: str
 
 
 class BestFX(gl.Contract):
@@ -74,19 +87,76 @@ class BestFX(gl.Contract):
     quote_at: TreeMap[str, str]
     benchmark_reports: TreeMap[str, str]
     settlement_receipts: TreeMap[str, str]
+    rebate_pool_units: u256
+    reserved_rebates_units: u256
+    rebate_credits: TreeMap[str, u256]
 
     def __init__(self):
         self.supervisor = gl.message.sender_address
         self.policy = ExecutionPolicy(
             policy_name="",
             source_url="",
+            source_sha256="",
             max_quote_age_seconds=u256(0),
             min_venues=u256(0),
             published=False,
         )
+        self.rebate_pool_units = u256(0)
+        self.reserved_rebates_units = u256(0)
 
     def _actor(self) -> str:
         return str(gl.message.sender_address)
+
+    def _sha256_hex(self, text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8", "ignore")).hexdigest()
+
+    def _clean_sha256(self, digest: str) -> str:
+        value = digest.strip().lower()
+        if len(value) != 64:
+            raise gl.vm.UserError("SHA-256 digest must contain 64 hex characters")
+        for ch in value:
+            if ch not in "0123456789abcdef":
+                raise gl.vm.UserError("SHA-256 digest must be lowercase hex")
+        return value
+
+    def _commitment_hash(
+        self,
+        mandate_id: str,
+        quote_id: str,
+        venue_code: str,
+        operator: str,
+        price_micros: u256,
+        liquidity_units: u256,
+        observed_at: u256,
+        source_url: str,
+        source_sha256: str,
+        nonce: str,
+    ) -> str:
+        payload = json.dumps(
+            {
+                "mandate_id": mandate_id.strip().lower(),
+                "quote_id": quote_id.strip().lower(),
+                "venue_code": venue_code.strip().upper(),
+                "operator": operator.lower(),
+                "price_micros": int(price_micros),
+                "liquidity_units": int(liquidity_units),
+                "observed_at": int(observed_at),
+                "source_url": source_url.strip(),
+                "source_sha256": self._clean_sha256(source_sha256),
+                "nonce": nonce.strip(),
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        return self._sha256_hex(payload)
+
+    def _fetch_verified_text(self, url: str, expected_sha256: str, label: str) -> str:
+        if not url.startswith("https://"):
+            raise gl.vm.UserError(label + " evidence URL must use HTTPS")
+        body = str(gl.nondet.web.render(url, mode="text"))
+        if self._sha256_hex(body) != self._clean_sha256(expected_sha256):
+            raise gl.vm.UserError(label + " evidence SHA-256 mismatch")
+        return body
 
     def _mandate(self, mandate_id: str) -> FXMandate:
         key = mandate_id.strip().lower()
@@ -114,16 +184,24 @@ class BestFX(gl.Contract):
             "reveal_count": int(row.reveal_count),
             "fill_price_micros": int(row.fill_price_micros),
             "fill_units": int(row.fill_units),
+            "fill_receipt_sha256": row.fill_receipt_sha256,
             "benchmark_micros": int(row.benchmark_micros),
             "slippage_bps": int(row.slippage_bps),
             "rebate_units": int(row.rebate_units),
         }
 
     def _source_prompt(self, mandate: FXMandate, revealed_quotes: list) -> str:
-        policy_text = gl.nondet.web.render(self.policy.source_url, mode="text")[:9000]
+        policy_text = self._fetch_verified_text(
+            self.policy.source_url, self.policy.source_sha256, "policy"
+        )[:9000]
+        fill_text = self._fetch_verified_text(
+            mandate.fill_receipt_url, mandate.fill_receipt_sha256, "fill receipt"
+        )[:5000]
         rendered = []
         for quote in revealed_quotes:
-            source_text = gl.nondet.web.render(quote["source_url"], mode="text")[:5000]
+            source_text = self._fetch_verified_text(
+                quote["source_url"], quote["source_sha256"], "quote"
+            )[:5000]
             rendered.append(
                 {
                     "quote_id": quote["quote_id"],
@@ -146,10 +224,13 @@ Mandate pair: {mandate.pair}
 Side: {mandate.side}
 Window opened at: {int(mandate.opened_at)}
 Maximum quote age: {int(self.policy.max_quote_age_seconds)}
+Customer fill: price_micros={int(mandate.fill_price_micros)}, units={int(mandate.fill_units)}
+Fill receipt text: {fill_text}
 Revealed sources: {json.dumps(rendered, sort_keys=True)}
 
 Return JSON:
 {{"excluded_quote_ids":["..."],
+"fill_ok":true|false,
 "observation_class":"CLEAN|MIXED|UNUSABLE","reason":"..."}}
 """
 
@@ -163,17 +244,20 @@ Return JSON:
                 if key in revealed_quote_ids and key not in excluded:
                     excluded.append(key)
         observation_class = "UNUSABLE"
+        fill_ok = False
         reason = "No stable source examination was produced."
         if isinstance(raw, dict):
             observation_class = str(
                 raw.get("observation_class", "UNUSABLE")
             ).strip().upper()
+            fill_ok = bool(raw.get("fill_ok", False))
             reason = str(raw.get("reason", "")).strip()[:1400] or reason
         if observation_class not in ["CLEAN", "MIXED", "UNUSABLE"]:
             observation_class = "UNUSABLE"
         excluded.sort()
         return {
             "excluded_quote_ids": excluded,
+            "fill_ok": fill_ok,
             "observation_class": observation_class,
             "reason": reason,
         }
@@ -183,6 +267,7 @@ Return JSON:
         self,
         policy_name: str,
         source_url: str,
+        source_sha256: str,
         max_quote_age_seconds: u256,
         min_venues: u256,
     ) -> None:
@@ -200,10 +285,18 @@ Return JSON:
         self.policy = ExecutionPolicy(
             policy_name=name,
             source_url=source_url,
+            source_sha256=self._clean_sha256(source_sha256),
             max_quote_age_seconds=max_quote_age_seconds,
             min_venues=min_venues,
             published=True,
         )
+
+    @gl.public.write
+    def fund_rebate_pool(self) -> None:
+        amount = int(gl.message.value)
+        if amount <= 0:
+            raise gl.vm.UserError("Attach GEN to fund the rebate pool")
+        self.rebate_pool_units = u256(int(self.rebate_pool_units) + amount)
 
     @gl.public.write
     def open_execution_mandate(
@@ -242,6 +335,7 @@ Return JSON:
             fill_price_micros=u256(0),
             fill_units=u256(0),
             fill_receipt_url="",
+            fill_receipt_sha256="",
             benchmark_micros=u256(0),
             slippage_bps=u256(0),
             rebate_units=u256(0),
@@ -294,6 +388,8 @@ Return JSON:
             candidate = self.venue_at[mandate.mandate_id + "::" + str(slot)]
             seat = self.venue_seats[mandate.mandate_id + "::" + candidate]
             if seat.operator == self._actor():
+                if seat.quote_id != "":
+                    raise gl.vm.UserError("This venue already sealed its authenticated quote")
                 venue = candidate
                 seat.quote_id = quote
                 self.venue_seats[seat.seat_key] = seat
@@ -312,8 +408,8 @@ Return JSON:
             liquidity_units=u256(0),
             observed_at=u256(0),
             source_url="",
+            source_sha256="",
         )
-        self.quote_at[mandate.mandate_id + "::" + str(int(mandate.reveal_count))] = quote
 
     @gl.public.write
     def reveal_venue_quote(
@@ -325,23 +421,43 @@ Return JSON:
         liquidity_units: u256,
         observed_at: u256,
         source_url: str,
+        source_sha256: str,
+        nonce: str,
     ) -> None:
         mandate = self._mandate(mandate_id)
         quote = self._quote(mandate.mandate_id, quote_id)
         if quote.operator != self._actor() or quote.state != "SEALED":
             raise gl.vm.UserError("Only the seated operator may reveal this quote")
-        if commitment_echo.strip() != quote.commitment_ref:
-            raise gl.vm.UserError("Reveal does not match the sealed commitment reference")
+        source_digest = self._clean_sha256(source_sha256)
+        expected_commitment = self._commitment_hash(
+            mandate.mandate_id,
+            quote.quote_id,
+            quote.venue_code,
+            quote.operator,
+            price_micros,
+            liquidity_units,
+            observed_at,
+            source_url,
+            source_digest,
+            nonce,
+        )
+        if commitment_echo.strip().lower() != quote.commitment_ref.lower():
+            raise gl.vm.UserError("Reveal echo does not match the sealed commitment")
+        if expected_commitment != quote.commitment_ref.lower():
+            raise gl.vm.UserError("Reveal fields do not match the sealed cryptographic commitment")
         if int(price_micros) == 0 or int(liquidity_units) == 0:
             raise gl.vm.UserError("Price and liquidity must be positive")
         if observed_at < mandate.opened_at:
             raise gl.vm.UserError("Quote predates the mandate window")
+        if int(observed_at) > int(mandate.opened_at) + int(self.policy.max_quote_age_seconds):
+            raise gl.vm.UserError("Quote is outside the committed quote window")
         if not source_url.startswith("https://"):
             raise gl.vm.UserError("Quote source URL must use HTTPS")
         quote.price_micros = price_micros
         quote.liquidity_units = liquidity_units
         quote.observed_at = observed_at
         quote.source_url = source_url
+        quote.source_sha256 = source_digest
         quote.state = "REVEALED"
         self.quotes[quote.quote_key] = quote
         self.quote_at[
@@ -357,6 +473,7 @@ Return JSON:
         fill_price_micros: u256,
         fill_units: u256,
         receipt_url: str,
+        receipt_sha256: str,
     ) -> None:
         mandate = self._mandate(mandate_id)
         if mandate.customer != self._actor() or mandate.state != "VENUE_ENROLLMENT":
@@ -365,11 +482,14 @@ Return JSON:
             raise gl.vm.UserError("Not enough venues revealed quotes")
         if int(fill_price_micros) == 0 or int(fill_units) == 0:
             raise gl.vm.UserError("Fill price and units must be positive")
+        if int(fill_units) > int(mandate.notional_units):
+            raise gl.vm.UserError("Fill units exceed the execution mandate")
         if not receipt_url.startswith("https://"):
             raise gl.vm.UserError("Fill receipt URL must use HTTPS")
         mandate.fill_price_micros = fill_price_micros
         mandate.fill_units = fill_units
         mandate.fill_receipt_url = receipt_url
+        mandate.fill_receipt_sha256 = self._clean_sha256(receipt_sha256)
         mandate.state = "SOURCE_REVIEW"
         self.mandates[mandate.mandate_id] = mandate
 
@@ -393,6 +513,7 @@ Return JSON:
                         "liquidity_units": int(quote.liquidity_units),
                         "observed_at": int(quote.observed_at),
                         "source_url": quote.source_url,
+                        "source_sha256": quote.source_sha256,
                     }
                 )
 
@@ -412,11 +533,14 @@ Return JSON:
             return (
                 leader.get("excluded_quote_ids", [])
                 == follower.get("excluded_quote_ids", [])
+                and leader.get("fill_ok") == follower.get("fill_ok")
                 and leader.get("observation_class")
                 == follower.get("observation_class")
             )
 
         report = gl.vm.run_nondet_unsafe(produce, compare)
+        if not bool(report.get("fill_ok", False)):
+            raise gl.vm.UserError("Fill receipt is not independently supported")
         excluded = report["excluded_quote_ids"]
         prices = []
         accepted_quote_ids = []
@@ -459,7 +583,16 @@ Return JSON:
         rebate = (int(mandate.fill_units) * excess_bps) // 10000
         mandate.slippage_bps = u256(slippage_bps)
         mandate.rebate_units = u256(rebate)
-        mandate.state = "REBATE_DUE" if rebate > 0 else "WITHIN_BAND"
+        if rebate > 0:
+            available = int(self.rebate_pool_units) - int(self.reserved_rebates_units)
+            if rebate > available:
+                mandate.state = "REBATE_QUEUED"
+            else:
+                self.rebate_credits[mandate.mandate_id] = u256(rebate)
+                self.reserved_rebates_units = u256(int(self.reserved_rebates_units) + rebate)
+                mandate.state = "REBATE_DUE"
+        else:
+            mandate.state = "WITHIN_BAND"
         self.settlement_receipts[mandate.mandate_id] = json.dumps(
             {
                 "mandate_id": mandate.mandate_id,
@@ -468,10 +601,26 @@ Return JSON:
                 "slippage_bps": slippage_bps,
                 "tolerance_bps": int(mandate.tolerance_bps),
                 "rebate_units": rebate,
+                "pool_reserved": int(self.reserved_rebates_units),
             },
             separators=(",", ":"),
             sort_keys=True,
         )
+        self.mandates[mandate.mandate_id] = mandate
+
+    @gl.public.write
+    def claim_rebate(self, mandate_id: str) -> None:
+        mandate = self._mandate(mandate_id)
+        if mandate.customer != self._actor() or mandate.state != "REBATE_DUE":
+            raise gl.vm.UserError("Only the customer may claim a due rebate")
+        amount = int(self.rebate_credits[mandate.mandate_id]) if mandate.mandate_id in self.rebate_credits else 0
+        if amount <= 0:
+            raise gl.vm.UserError("No rebate credit is reserved")
+        _Payee(Address(mandate.customer)).emit_transfer(value=u256(amount))
+        self.rebate_credits[mandate.mandate_id] = u256(0)
+        self.reserved_rebates_units = u256(int(self.reserved_rebates_units) - amount)
+        self.rebate_pool_units = u256(int(self.rebate_pool_units) - amount)
+        mandate.state = "REBATE_PAID"
         self.mandates[mandate.mandate_id] = mandate
 
     @gl.public.view
@@ -489,6 +638,7 @@ Return JSON:
                     "price_micros": int(quote.price_micros),
                     "liquidity_units": int(quote.liquidity_units),
                     "observed_at": int(quote.observed_at),
+                    "source_sha256": quote.source_sha256,
                 }
             )
         return {"mandate": self._mandate_view(mandate), "quotes": quotes}
@@ -504,6 +654,13 @@ Return JSON:
             "settlement": json.loads(self.settlement_receipts[mandate.mandate_id])
             if mandate.mandate_id in self.settlement_receipts
             else None,
+            "rebate_credit": int(self.rebate_credits[mandate.mandate_id])
+            if mandate.mandate_id in self.rebate_credits
+            else 0,
+            "accounting": {
+                "rebate_pool_units": int(self.rebate_pool_units),
+                "reserved_rebates_units": int(self.reserved_rebates_units),
+            },
         }
 
     @gl.public.view
@@ -512,7 +669,10 @@ Return JSON:
             "published": self.policy.published,
             "policy_name": self.policy.policy_name,
             "source_url": self.policy.source_url,
+            "source_sha256": self.policy.source_sha256,
             "max_quote_age_seconds": int(self.policy.max_quote_age_seconds),
             "min_venues": int(self.policy.min_venues),
             "mandate_count": len(self.mandate_order),
+            "rebate_pool_units": int(self.rebate_pool_units),
+            "reserved_rebates_units": int(self.reserved_rebates_units),
         }

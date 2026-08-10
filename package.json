@@ -8,6 +8,7 @@
                     "start":  "next start -p 4415",
                     "typecheck":  "tsc --noEmit",
                     "test":  "node --test tests/source.test.mjs",
+                    "test:direct":  "python -m pytest tests/direct -v",
                     "test:studionet":  "node --test tests/studionet.test.mjs"
                 },
     "dependencies":  {
