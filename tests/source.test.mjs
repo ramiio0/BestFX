@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -11,25 +12,30 @@ const experience = read("src/components/benchmark-experience.tsx");
 const landing = read("src/components/bestfx-landing.tsx");
 const live = read("src/lib/live-contract.ts");
 const spec = read("src/lib/domain-spec.ts");
-const deployment = JSON.parse(read("deployment.json"));
+const deployment = read("src/lib/deployment.ts");
 
 test("the V2 contract surface is fully represented", () => {
-  const publicNames = [...contract.matchAll(/@gl\.public\.(?:write|view)\s+def ([a-z0-9_]+)\(/g)].map((match) => match[1]);
-  assert.equal(publicNames.length, 13);
+  const publicNames = [...contract.matchAll(/@gl\.public\.(?:write|view)(?:\.payable)?\s+def ([a-z0-9_]+)\(/g)].map((match) => match[1]);
+  assert.equal(publicNames.length, 18);
   for (const name of publicNames) assert.match(spec, new RegExp(`["']${name}["']`));
-  assert.ok(["deployed_verified_v2", "smoke_verified", "review_fixed_verified"].includes(deployment.status));
-  assert.equal(deployment.sourceHash, "fa25f5108fc9292414a88adfae8592f58b5fcc74bad4342cc3ac59cae083d993");
-  assert.match(deployment.contractAddress, /^0x[0-9a-fA-F]{40}$/);
+  assert.match(deployment, new RegExp(crypto.createHash("sha256").update(contract).digest("hex")));
+  assert.match(deployment, /0x61957cd3bd3EA5335f270dee6e191775911aC00A/);
 });
 
 test("review-requested safeguards are tracked in source", () => {
-  assert.match(contract, /source_sha256/);
+  assert.match(contract, /register_venue/);
+  assert.match(contract, /fill_authority/);
+  assert.match(contract, /trusted_time_authority/);
   assert.match(contract, /_commitment_hash/);
+  assert.match(contract, /close_commitments/);
+  assert.match(contract, /Reveals require a closed commitment phase/);
   assert.match(contract, /Fill units exceed the execution mandate/);
   assert.match(contract, /fund_rebate_pool/);
+  assert.match(contract, /activate_queued_rebate/);
   assert.match(contract, /claim_rebate/);
-  assert.match(contract, /reserved_rebates_units/);
-  assert.match(contract, /quote is outside|Quote is outside/i);
+  assert.match(contract, /reserved_rebates_atto/);
+  assert.match(contract, /GEN atto/);
+  assert.match(contract, /trusted quote window/);
 });
 
 test("the app is one complete English route", () => {

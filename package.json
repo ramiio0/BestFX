@@ -9,7 +9,8 @@
                     "typecheck":  "tsc --noEmit",
                     "test":  "node --test tests/source.test.mjs",
                     "test:direct":  "python -m pytest tests/direct -v",
-                    "test:studionet":  "node --test tests/studionet.test.mjs"
+                    "test:studionet":  "node --test tests/studionet.test.mjs",
+                    "test:lifecycle":  "node scripts/studionet-lifecycle.mjs"
                 },
     "dependencies":  {
                          "@rainbow-me/rainbowkit":  "2.2.8",

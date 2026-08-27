@@ -3,321 +3,117 @@ export type FieldSpec = { name: string; label: string; type: FieldType };
 export type WriteAction = { name: string; label: string; description: string; fields: readonly FieldSpec[]; valueField?: string };
 export type ReadAction = { name: string; label: string; fields: readonly FieldSpec[] };
 
+const s = (name: string, label: string): FieldSpec => ({ name, label, type: "str" });
+const n = (name: string, label: string): FieldSpec => ({ name, label, type: "u256" });
+
 export const appSpec = {
-  "brand": "BestFX",
-  "kicker": "Independent execution quality",
-  "headline": "Price the fill against the whole market.",
-  "description": "Commit venue quotes before reveal, record the customer fill, and use GenLayer to compute a sourced benchmark band for defensible best-execution settlement.",
-  "workspace": "Benchmark book",
-  "workspaceCopy": "A clean execution desk for policy, sealed quotes, reveals, fills, benchmark computation, and quality settlement.",
-  "primary": "Open benchmark book",
-  "reference": "Finsyc financial benchmark system",
-  "design": "quiet financial benchmark",
-  "mediaType": "video",
-  "media": "/reference/finsyc-flow.mp4",
-  "mediaAlt": "Animated financial interface flow",
-  "steps": [
-    [
-      "POLICY",
-      "Publish the rules",
-      "Set quote age and venue-count requirements."
-    ],
-    [
-      "BOOK",
-      "Reveal the market",
-      "Seal venue commitments before their sourced reveal."
-    ],
-    [
-      "BAND",
-      "Settle execution",
-      "Compare the customer fill to a validator-built band."
-    ]
+  brand: "BestFX",
+  kicker: "Authenticated execution quality",
+  headline: "Prove the fill against a closed venue book.",
+  description: "Registered venues seal quotes, a trusted clock closes commitments, and validators independently fetch venue and fill records before GEN rebates are reserved or paid.",
+  workspace: "Benchmark book",
+  workspaceCopy: "A role-aware execution desk for venue registration, trusted time, sealed commitments, authenticated fills, deterministic benchmarks, and recoverable rebates.",
+  primary: "Open benchmark book",
+  reference: "Finsyc financial benchmark system",
+  design: "quiet financial benchmark",
+  mediaType: "video",
+  media: "/reference/finsyc-flow.mp4",
+  mediaAlt: "Animated financial interface flow",
+  steps: [
+    ["AUTH", "Register the sources", "Bind operators, publishers, time, and fill authority."],
+    ["SEAL", "Close before reveal", "Every reveal opens only after the trusted close record."],
+    ["PAY", "Reserve real GEN", "Rebates use explicit atto units and recover after top-up."],
   ],
-  "stats": [
-    [
-      "10",
-      "execution writes"
-    ],
-    [
-      "Commit",
-      "then reveal"
-    ],
-    [
-      "Sourced",
-      "benchmark band"
-    ]
-  ]
+  stats: [["15", "lifecycle writes"], ["Closed", "commit phase"], ["GEN atto", "rebate unit"]],
 } as const;
 
 export const writeActions = [
   {
-    "name": "publish_execution_policy",
-    "label": "Publish policy",
-    "description": "Set the desk's public execution standard.",
-    "fields": [
-      {
-        "name": "policy_name",
-        "label": "Policy name",
-        "type": "str"
-      },
-      {
-        "name": "source_url",
-        "label": "Policy source URL",
-        "type": "str"
-      },
-      {
-        "name": "source_sha256",
-        "label": "Policy source SHA-256",
-        "type": "str"
-      },
-      {
-        "name": "max_quote_age_seconds",
-        "label": "Maximum quote age",
-        "type": "u256"
-      },
-      {
-        "name": "min_venues",
-        "label": "Minimum venues",
-        "type": "u256"
-      }
-    ]
+    name: "publish_execution_policy", label: "Publish policy",
+    description: "Pin policy, clock, fill authority, unit scale, and rebate conversion.",
+    fields: [
+      s("policy_name", "Policy name"), s("policy_url", "Policy URL"), s("policy_sha256", "Policy SHA-256"),
+      s("trusted_time_prefix", "Trusted time URL prefix"), s("trusted_time_authority", "Clock authority ID"),
+      s("fill_source_prefix", "Fill source URL prefix"), s("fill_authority", "Fill authority wallet"),
+      s("fill_authority_id", "Fill authority ID"), n("max_window_seconds", "Maximum window seconds"),
+      n("min_venues", "Minimum venues"), n("base_unit_scale", "Base minor units per unit"),
+      n("rebate_atto_per_base_unit", "GEN atto per base unit"),
+    ],
   },
   {
-    "name": "fund_rebate_pool",
-    "label": "Fund rebate pool",
-    "description": "Attach GEN that can be reserved and paid as execution-quality rebates.",
-    "valueField": "attached_value",
-    "fields": [
-      {
-        "name": "attached_value",
-        "label": "Attached GEN wei",
-        "type": "u256"
-      }
-    ]
+    name: "register_venue", label: "Register venue",
+    description: "Supervisor binds a venue code to its operator, publisher, and evidence source.",
+    fields: [s("venue_code", "Venue code"), s("operator", "Operator wallet"), s("publisher_id", "Publisher identity"), s("quote_source_prefix", "Quote source URL prefix")],
   },
   {
-    "name": "open_execution_mandate",
-    "label": "Open mandate",
-    "description": "Create a customer execution window.",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      },
-      {
-        "name": "pair",
-        "label": "Currency pair",
-        "type": "str"
-      },
-      {
-        "name": "side",
-        "label": "Side: buy or sell",
-        "type": "str"
-      },
-      {
-        "name": "notional_units",
-        "label": "Notional units",
-        "type": "u256"
-      },
-      {
-        "name": "tolerance_bps",
-        "label": "Tolerance bps",
-        "type": "u256"
-      },
-      {
-        "name": "opened_at",
-        "label": "Opened Unix time",
-        "type": "u256"
-      }
-    ]
+    name: "fund_rebate_pool", label: "Fund rebate pool",
+    description: "Deposit real GEN used for reserved execution rebates.", valueField: "attached_value",
+    fields: [n("attached_value", "Attached GEN atto")],
   },
   {
-    "name": "occupy_venue_seat",
-    "label": "Add venue",
-    "description": "Reserve a venue seat in the quote book.",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      },
-      {
-        "name": "venue_code",
-        "label": "Venue code",
-        "type": "str"
-      }
-    ]
+    name: "open_execution_mandate", label: "Open mandate",
+    description: "Customer fixes pair, side, maximum units, and tolerance.",
+    fields: [s("mandate_id", "Mandate ID"), s("pair", "Currency pair"), s("side", "BUY or SELL"), n("notional_units", "Maximum base minor units"), n("tolerance_bps", "Tolerance bps")],
   },
   {
-    "name": "seal_venue_quote",
-    "label": "Seal quote",
-    "description": "Commit a venue quote before reveal.",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      },
-      {
-        "name": "quote_id",
-        "label": "Quote ID",
-        "type": "str"
-      },
-      {
-        "name": "commitment_ref",
-        "label": "Commitment reference",
-        "type": "str"
-      }
-    ]
+    name: "anchor_quote_window", label: "Anchor quote window",
+    description: "Fetch a trusted clock record instead of accepting a client timestamp.",
+    fields: [s("mandate_id", "Mandate ID"), s("source_url", "Clock open record URL"), s("source_sha256", "Clock record SHA-256")],
   },
   {
-    "name": "reveal_venue_quote",
-    "label": "Reveal quote",
-    "description": "Reveal price, liquidity, time, and public source.",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      },
-      {
-        "name": "quote_id",
-        "label": "Quote ID",
-        "type": "str"
-      },
-      {
-        "name": "commitment_echo",
-        "label": "Commitment echo",
-        "type": "str"
-      },
-      {
-        "name": "price_micros",
-        "label": "Price micros",
-        "type": "u256"
-      },
-      {
-        "name": "liquidity_units",
-        "label": "Liquidity units",
-        "type": "u256"
-      },
-      {
-        "name": "observed_at",
-        "label": "Observed Unix time",
-        "type": "u256"
-      },
-      {
-        "name": "source_url",
-        "label": "Quote source URL",
-        "type": "str"
-      },
-      {
-        "name": "source_sha256",
-        "label": "Quote source SHA-256",
-        "type": "str"
-      },
-      {
-        "name": "nonce",
-        "label": "Reveal nonce",
-        "type": "str"
-      }
-    ]
+    name: "occupy_venue_seat", label: "Join venue seat",
+    description: "Only the operator registered for this venue can join.",
+    fields: [s("mandate_id", "Mandate ID"), s("venue_code", "Venue code")],
   },
   {
-    "name": "record_customer_fill",
-    "label": "Record fill",
-    "description": "Attach the executed customer fill.",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      },
-      {
-        "name": "fill_price_micros",
-        "label": "Fill price micros",
-        "type": "u256"
-      },
-      {
-        "name": "fill_units",
-        "label": "Fill units",
-        "type": "u256"
-      },
-      {
-        "name": "receipt_url",
-        "label": "Receipt URL",
-        "type": "str"
-      },
-      {
-        "name": "receipt_sha256",
-        "label": "Receipt SHA-256",
-        "type": "str"
-      }
-    ]
+    name: "seal_venue_quote", label: "Seal quote",
+    description: "Commit the canonical SHA-256 of every later reveal field.",
+    fields: [s("mandate_id", "Mandate ID"), s("quote_id", "Quote ID"), s("commitment_sha256", "Commitment SHA-256")],
   },
   {
-    "name": "compute_benchmark_band",
-    "label": "Compute benchmark",
-    "description": "Ask validators to build the sourced market band.",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      }
-    ]
+    name: "close_commitments", label: "Close commitments",
+    description: "Customer closes the book using a validator-fetched clock record.",
+    fields: [s("mandate_id", "Mandate ID"), s("source_url", "Clock close record URL"), s("source_sha256", "Clock record SHA-256")],
   },
   {
-    "name": "settle_execution_quality",
-    "label": "Settle quality",
-    "description": "Finalize execution quality against the band.",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      }
-    ]
+    name: "reveal_venue_quote", label: "Reveal quote",
+    description: "Reveal only after closure and only from the venue's registered source.",
+    fields: [s("mandate_id", "Mandate ID"), s("quote_id", "Quote ID"), n("price_micros", "Quote micros per base unit"), n("liquidity_units", "Executable base minor units"), n("observed_at", "Trusted observation time"), s("source_url", "Venue quote record URL"), s("source_sha256", "Venue record SHA-256"), s("nonce", "Commitment nonce")],
   },
   {
-    "name": "claim_rebate",
-    "label": "Claim rebate",
-    "description": "Transfer the reserved rebate to the customer without clearing credit on failed payout.",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      }
-    ]
-  }
+    name: "attest_fill_receipt", label: "Attest fill receipt",
+    description: "The registered execution authority independently binds the exact fill.",
+    fields: [s("receipt_id", "Receipt ID"), s("mandate_id", "Mandate ID"), s("customer", "Customer wallet"), n("fill_price_micros", "Fill price micros"), n("fill_units", "Fill base minor units"), n("executed_at", "Execution time"), s("source_url", "Fill record URL"), s("source_sha256", "Fill record SHA-256")],
+  },
+  {
+    name: "record_customer_fill", label: "Accept attested fill",
+    description: "Customer selects an authority-attested receipt; values cannot be retyped.",
+    fields: [s("mandate_id", "Mandate ID"), s("receipt_id", "Attested receipt ID")],
+  },
+  {
+    name: "compute_benchmark_band", label: "Compute benchmark",
+    description: "Validators re-fetch policy, fill, and every venue record before median calculation.",
+    fields: [s("mandate_id", "Mandate ID")],
+  },
+  {
+    name: "settle_execution_quality", label: "Settle quality",
+    description: "Apply the explicit atto-denominated rebate formula and reserve funds if available.",
+    fields: [s("mandate_id", "Mandate ID")],
+  },
+  {
+    name: "activate_queued_rebate", label: "Activate queued rebate",
+    description: "Reserve a previously queued rebate after the pool is topped up.",
+    fields: [s("mandate_id", "Mandate ID")],
+  },
+  {
+    name: "claim_rebate", label: "Claim rebate",
+    description: "Transfer GEN before credit or pool accounting is cleared.",
+    fields: [s("mandate_id", "Mandate ID")],
+  },
 ] as const satisfies readonly WriteAction[];
+
 export const readActions = [
-  {
-    "name": "read_quote_book",
-    "label": "Quote book",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      }
-    ]
-  },
-  {
-    "name": "read_execution_settlement",
-    "label": "Execution settlement",
-    "fields": [
-      {
-        "name": "mandate_id",
-        "label": "Mandate ID",
-        "type": "str"
-      }
-    ]
-  },
-  {
-    "name": "read_execution_policy",
-    "label": "Execution policy",
-    "fields": []
-  }
+  { name: "read_quote_book", label: "Quote book", fields: [s("mandate_id", "Mandate ID")] },
+  { name: "read_execution_settlement", label: "Settlement", fields: [s("mandate_id", "Mandate ID")] },
+  { name: "read_execution_policy", label: "Policy and units", fields: [] },
 ] as const satisfies readonly ReadAction[];
